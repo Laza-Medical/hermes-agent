@@ -337,3 +337,10 @@ def test_later_ask_does_not_veto(text):
 ])
 def test_present_progress(text, expected):
     assert announced_next_step_after_work(text) is expected
+
+
+@pytest.mark.parametrize('verb', ['look for', 'find'])
+def test_search_verbs(verb):
+    """A promise to go and search is a next step, like a promise to read."""
+    assert announced_next_step_after_work(f'The run is proven. I will {verb} two small changes there.')
+    assert not announced_next_step_after_work(f'I will {verb} two small changes there once the build ends.')

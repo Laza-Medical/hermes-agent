@@ -21,7 +21,7 @@ _USER_ASK = re.compile(
 # "any that turn out to be your call" names a decision that may come later, not one the reply waits on.
 _LATER_ASK = re.compile(r"\bany(?:thing)? (?:that|which) [^,;]*?\byour (?:call|word|approval|answer)\b")
 _WAIT = re.compile(r"\b(?:when|once|after|until|as soon as|if|unless)\b")
-_WORK_VERB = r"apply|bring|build|check|cut|draft|edit|inspect|pick|read|review|run|test|update|write"
+_WORK_VERB = r"apply|bring|build|check|cut|draft|edit|find|inspect|look|pick|read|review|run|test|update|write"
 _FUTURE = r"\bi(?: will|'ll)\s+"
 _NOT_OR_WAIT = r"(?!(?:will\s+|now\s+)?(?:not|wait)\b|won't\b)"
 _COMMITMENT = re.compile(
