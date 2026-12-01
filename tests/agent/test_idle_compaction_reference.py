@@ -18,11 +18,10 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from tests.fixtures.storage_seed import seed_session
-from tests.gateway.fixtures.storage_handles import close_storage_handles, storage_handle
-
 from agent.turn_context_compaction import idle_reference_timestamp
 from tests.agent.test_idle_compaction_lock_and_guards import _prep_idle_agent, _run_prologue
+from tests.fixtures.storage_seed import seed_session
+from tests.gateway.fixtures.storage_handles import storage_handle
 
 
 def _timed_history(last_ts: float, n: int = 20) -> list:
