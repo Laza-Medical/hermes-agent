@@ -217,3 +217,27 @@ def test_oversized_body_flagged_above_budget_and_not_below():
     found = [f for f in lint_content(over) if f.rule == "oversized-body"]
     assert found and found[0].severity == WARNING
     assert "oversized-body" not in _rules(lint_content(under))
+
+
+def test_body_soft_budget_follows_the_profile_config(tmp_path, monkeypatch):
+    # skills.body_soft_budget_chars moves the oversized-body line for this profile: a body the
+    # default accepts is flagged under a tighter budget, and the finding names that budget.
+    # Out-of-range and non-integer values fall back to the clamp / the default.
+    from tools.skill_linter import _BODY_SOFT_BUDGET_CHARS, get_skill_body_soft_budget
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    config = tmp_path / "config.yaml"
+    filler = "- Prefer the native tool; the shell path loses the structured result.\n"
+    body = CLEAN + filler * (6_000 // len(filler))
+    assert get_skill_body_soft_budget() == _BODY_SOFT_BUDGET_CHARS
+    assert "oversized-body" not in _rules(lint_content(body))
+    config.write_text("skills:\n  body_soft_budget_chars: 4000\n", encoding="utf-8")
+    found = [f for f in lint_content(body) if f.rule == "oversized-body"]
+    assert found and "4,000" in found[0].message
+    config.write_text("skills:\n  body_soft_budget_chars: 5\n", encoding="utf-8")
+    assert get_skill_body_soft_budget() == 2_000
+    config.write_text("skills:\n  body_soft_budget_chars: 999999999\n", encoding="utf-8")
+    assert get_skill_body_soft_budget() == 100_000
+    config.write_text("skills:\n  body_soft_budget_chars: lots\n", encoding="utf-8")
+    assert get_skill_body_soft_budget() == _BODY_SOFT_BUDGET_CHARS
+    config.write_text("skills:\n  body_soft_budget_chars: true\n", encoding="utf-8")
+    assert get_skill_body_soft_budget() == _BODY_SOFT_BUDGET_CHARS

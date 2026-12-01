@@ -640,7 +640,7 @@ restate what is already loaded every turn (the repo's `AGENTS.md`, tool schemas)
 `skill_manage` runs an advisory linter on `create`, on `SKILL.md` patches, and on `references/`
 writes and returns its findings in the tool result. Three rules exist specifically for this shape:
 `incident-log-shape` (a body dense in PR/issue numbers), `references-sprawl` (more
-than 60 reference files), and `oversized-body` (a `SKILL.md` body past ~24k chars — `skill_view`
+than 60 reference files), and `oversized-body` (a `SKILL.md` body past ~24k chars, or your `skills.body_soft_budget_chars` — `skill_view`
 loads the whole file and it stays in context for the rest of the session). They warn; they never
 block a write.
 
