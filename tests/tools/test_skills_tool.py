@@ -360,6 +360,53 @@ class TestSkillView:
         assert by_name["success"] is True
         assert "Step 1" in by_name["content"]
 
+    def test_registered_view_omits_fields_the_content_already_carries(self, tmp_path):
+        # The model-facing result is paid for on every later call of the session. SKILL.md's
+        # frontmatter already carries tags / related_skills / metadata, and an empty readiness field
+        # says nothing, so the handler drops them; skill_view() itself keeps the full payload for
+        # the code that reads those keys (cron preflight, slash commands).
+        from tools.skills_tool import _skill_view_with_bump
+
+        extra = "metadata:\n  hermes:\n    tags: [fine-tuning, llm]\n    related_skills: [other]\n"
+        with (
+            patch("tools.skills_tool.SKILLS_DIR", tmp_path),
+            patch("tools.skill_usage.bump_view"),
+            patch("tools.skill_usage.bump_use"),
+        ):
+            skill_dir = _make_skill(tmp_path, "my-skill", frontmatter_extra=extra)
+            refs = tmp_path / "my-skill" / "references"
+            refs.mkdir()
+            (refs / "api.md").write_text("# API\n", encoding="utf-8")
+            full = json.loads(skill_view("my-skill"))
+            slim = json.loads(_skill_view_with_bump({"name": "my-skill"}, task_id="task-slim"))
+
+        assert {"tags", "related_skills", "metadata", "usage_hint"} <= set(full)
+        assert slim["content"] == full["content"]  # frontmatter stays: skill_manage patches against it
+        for key in ("success", "name", "description", "path", "skill_dir", "linked_files"):
+            assert slim[key] == full[key]
+        for key in ("tags", "related_skills", "metadata", "usage_hint", "readiness_status",
+                    "required_environment_variables", "missing_required_commands", "setup_needed"):
+            assert key not in slim
+        assert all(v not in (None, [], {}, False) for v in slim.values())
+
+    def test_registered_view_keeps_a_setup_needed_verdict(self, tmp_path, monkeypatch):
+        from tools.skills_tool import _skill_view_with_bump
+
+        monkeypatch.delenv("SLIM_VIEW_TEST_TOKEN", raising=False)
+        extra = "required_environment_variables:\n  - name: SLIM_VIEW_TEST_TOKEN\n    prompt: token\n"
+        with (
+            patch("tools.skills_tool.SKILLS_DIR", tmp_path),
+            patch("tools.skill_usage.bump_view"),
+            patch("tools.skill_usage.bump_use"),
+        ):
+            _make_skill(tmp_path, "needs-setup", frontmatter_extra=extra)
+            full = json.loads(skill_view("needs-setup"))
+            slim = json.loads(_skill_view_with_bump({"name": "needs-setup"}, task_id="task-setup"))
+
+        assert full["setup_needed"] is True
+        for key in ("setup_needed", "readiness_status", "missing_required_environment_variables"):
+            assert slim[key] == full[key]
+
     def test_registered_view_tracks_use_with_task_and_session(self, tmp_path):
         from tools.skills_tool import _skill_view_with_bump
 
