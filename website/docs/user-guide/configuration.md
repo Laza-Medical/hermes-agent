@@ -953,6 +953,17 @@ skills:
 
 Longer rows cost prompt tokens on every session (about one token per four extra characters, per skill whose description is longer than 60). `skill_manage`, `/learn` and the curator use the same width, so the agent may write descriptions up to it. Bundled skills still follow the 60-character authoring standard. Applies to new sessions; profile-scoped.
 
+### SKILL.md body budget
+
+`skill_view` loads a skill's whole `SKILL.md`, and that text stays in context for the rest of the session. `skill_manage` warns (it never blocks) on the write that takes a body past a soft budget, so the agent moves topic depth into `references/` instead. The default is 24,000 characters; lower it to keep agent-maintained skills small:
+
+```yaml
+skills:
+  body_soft_budget_chars: 10000   # default: 24000; accepted range 2000–100000
+```
+
+The warning fires on the write that crosses the budget, not on a skill that is already over it, so trim existing skills below the new budget first. Read on each write; profile-scoped.
+
 ### Guard on agent-created skill writes
 
 When the agent uses `skill_manage` to create, edit, patch, or delete a skill, Hermes can optionally scan the new/updated content for dangerous keyword patterns (credential harvesting, obvious prompt injection, exfil instructions). The scanner is **off by default** — real agent workflows that legitimately touch `~/.ssh/` or mention `$OPENAI_API_KEY` were tripping the heuristic too often. Turn it back on if you want the scanner to prompt you before the agent's skill writes land:

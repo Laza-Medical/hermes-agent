@@ -864,6 +864,28 @@ def get_skill_desc_limit() -> int:
     return max(SKILL_PROMPT_DESC_LIMIT, min(val, _SKILL_PROMPT_DESC_LIMIT_MAX))
 
 
+# Soft budget for a SKILL.md body (chars). skill_view loads the whole file and it then rides in context
+# for the rest of the session; tools/skill_linter.py warns (never blocks) on the write that crosses it.
+# A profile sets its own with skills.body_soft_budget_chars.
+SKILL_BODY_SOFT_BUDGET_CHARS = 24_000
+_SKILL_BODY_SOFT_BUDGET_MIN = 2_000
+_SKILL_BODY_SOFT_BUDGET_MAX = 100_000  # tools/skill_manager_tool.py::MAX_SKILL_CONTENT_CHARS
+
+
+def get_skill_body_soft_budget() -> int:
+    """skills.body_soft_budget_chars from the active profile's config.yaml, clamped to 2000..100000;
+    24000 when unset or not an integer. Read per call so each served profile gets its own budget."""
+    val = _skills_cfg_get("body_soft_budget_chars")
+    if isinstance(val, str):
+        try:
+            val = int(val.strip())
+        except ValueError:
+            return SKILL_BODY_SOFT_BUDGET_CHARS
+    if not isinstance(val, int) or isinstance(val, bool):
+        return SKILL_BODY_SOFT_BUDGET_CHARS
+    return max(_SKILL_BODY_SOFT_BUDGET_MIN, min(val, _SKILL_BODY_SOFT_BUDGET_MAX))
+
+
 def _normalize_skill_description(frontmatter: dict[str, Any]) -> str:
     """Normalize a skill's description field for comparison/truncation."""
     raw_desc = frontmatter.get("description", "")

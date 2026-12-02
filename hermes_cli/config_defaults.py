@@ -1398,6 +1398,8 @@ DEFAULT_CONFIG = {
     "skills": {
         "external_dirs": [],   # e.g. ["~/.agents/skills", "/shared/team-skills"]
         "index_desc_limit": 60,  # skill-index description chars (60..1024); wider routes better, costs tokens
+        # SKILL.md body chars past which skill_manage warns (2000..100000); the body is loaded whole per skill_view
+        "body_soft_budget_chars": 24000,
         # Where skill_manage-created skills go (empty = profile-local dir). When set, new skills land here
         # AND agent-facing instructions name this path; expanded (~, ${VAR}), relative to HERMES_HOME.
         "create_dir": "",

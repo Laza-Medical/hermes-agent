@@ -776,6 +776,24 @@ registry.register(
     check_fn=check_skills_requirements, emoji="📚")
 
 
+# Keys of a SKILL.md view the model already has: tags / related_skills / metadata are parsed out of the
+# frontmatter that ``content`` carries verbatim, and the skill_view schema already says how to read a
+# linked file. ``description`` stays (one line; the ACP "Skill loaded" card shows it).
+_VIEW_KEYS_IN_CONTENT = frozenset({"tags", "related_skills", "metadata", "usage_hint"})
+
+
+def _slim_skill_view(payload: dict) -> dict:
+    """The model-facing form of a successful SKILL.md view: drop what ``content`` repeats, a
+    null / empty / false field, and the default ``readiness_status`` (a missing prerequisite keeps its
+    verdict and its ``missing_*`` list). The result is paid for on every later call of the session;
+    ``skill_view()`` keeps the full payload for the code that reads those keys."""
+    return {
+        key: value for key, value in payload.items()
+        if key == "success" or not (
+            key in _VIEW_KEYS_IN_CONTENT or value is None or value is False or value == [] or value == {}
+            or (key == "readiness_status" and value == SkillReadinessStatus.AVAILABLE.value))}
+
+
 def _skill_view_with_bump(args, **kw):
     """Invoke skill_view, then bump view_count/use on success (best-effort). Repeat-view dedup
     mirrors read_file's unchanged-stub: a result byte-identical to one already served for the
@@ -791,6 +809,9 @@ def _skill_view_with_bump(args, **kw):
     with suppress(Exception):
         parsed = json.loads(result)
         if isinstance(parsed, dict) and parsed.get("success"):
+            if not args.get("file_path") and "content" in parsed:  # before dedup: it digests what is served
+                parsed = _slim_skill_view(parsed)
+                result = _json(parsed)
             if (stub := dedup_skill_view(dedup_task_id, name, args.get("file_path"), parsed, result)) is not None:
                 return stub
             if resolved := parsed.get("name") or name:  # qualified forms return the canonical name
