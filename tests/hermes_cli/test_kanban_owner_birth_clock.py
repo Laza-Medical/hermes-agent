@@ -17,6 +17,7 @@ btime five seconds later in this process only, past the 2 s tolerance of
 import asyncio
 from contextlib import closing
 import json
+import os
 from tests.fixtures.storage_seed import seed_session, seed_admission
 from tests.gateway.fixtures.storage_handles import storage_handle, close_storage_handles
 import subprocess
@@ -31,6 +32,7 @@ def _admit_this_process(tmp_path, monkeypatch):
     """Run the real owner admission for one card; return (board conn factory, task id, receipt)."""
     from hermes_cli import kanban_db as kb
     from hermes_cli.kanban_db_connect import connect
+    from hermes_cli.kanban_db_dispatch import adopt_worker_pid
     from gateway.session_contract import SessionActor
     from gateway.session_kanban import run_task
     monkeypatch.setenv('HERMES_KANBAN_HOME', str(tmp_path))
@@ -66,6 +68,9 @@ def _admit_this_process(tmp_path, monkeypatch):
     asyncio.run(run_task(connection, dict(board='owned', task_id=task_id, run_id=task.current_run_id,
                                           claim_lock=task.claim_lock)))
     with closing(connect(board='owned')) as conn:
+        # A started admission with no worker pid pauses reclaim by itself (upstream bf05dc2f90), so the
+        # card is adopted the real way and the birth comparison stays the line under test.
+        assert adopt_worker_pid(conn, task_id, task.current_run_id, os.getpid(), claim_lock=task.claim_lock)
         receipt = json.loads(conn.execute(
             "SELECT payload FROM task_events WHERE task_id=? AND kind='owner_admitted'", (task_id,)).fetchone()[0])
     # The owner's turn is in flight: its admission is started, neither queued nor terminal.
