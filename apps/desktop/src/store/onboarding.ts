@@ -1,4 +1,4 @@
-import type { ModelOptionProvider } from '@hermes/shared'
+import { LOCAL_CONNECTION_ID, type ModelOptionProvider } from '@hermes/shared'
 import { atom } from 'nanostores'
 
 import { invalidateAllConnectors } from '@/app/capabilities/connectors/data/keys'
@@ -33,10 +33,12 @@ import { $gatewayBootGeneration } from '@/store/live-sync'
 import { $localModelsEnabled } from '@/store/local-models-flag'
 import { setMainModelAssignment } from '@/store/model-assignment'
 import { dismissNotification, notify, notifyError } from '@/store/notifications'
+import { $setupGuidePhase } from '@/store/onboarding-phase'
 import { afterOnboardingSurfaceClear, onboardingSurfaceOpen } from '@/store/onboarding-presence'
 import { captureOnboardingScope, type OnboardingScope } from '@/store/onboarding-scope'
 import { requestRoute } from '@/store/recovery-requests'
 import { setModelPickerOpen } from '@/store/session'
+import { $setupGuideOnboarding } from '@/store/shell-policy'
 import type { AppHandoffStatus, OAuthPollResponse, OAuthProvider, OAuthStartResponse } from '@/types/hermes'
 
 type PkceStart = Extract<OAuthStartResponse, { flow: 'pkce' }>
@@ -49,7 +51,9 @@ export interface OnboardingSignedIn {
   handoff: AppHandoffStatus | null
 }
 
-function signedInFrom(result: Pick<OAuthPollResponse, 'account_email' | 'handoff_status'>): OnboardingSignedIn | undefined {
+function signedInFrom(
+  result: Pick<OAuthPollResponse, 'account_email' | 'handoff_status'>
+): OnboardingSignedIn | undefined {
   const email = result.account_email ?? null
   const handoff = result.handoff_status ?? null
 
@@ -75,6 +79,9 @@ export type OnboardingFlow =
       currentModel: string
       label: string
       providerSlug: string
+      // The pair came from the config a `saved_model` command (`hermes model`) just wrote: Begin
+      // must not write it back (#161244).
+      savedModel?: boolean
       saving: boolean
       // A Nous sign-in's account and what the free tier's apps did, shown on the screen it happened on.
       signedIn?: OnboardingSignedIn
@@ -392,6 +399,34 @@ function notifyGatewayTools(tools: string[] | undefined) {
   })
 }
 
+/** Where the model-confirm step takes its provider/model: the first of these provider slugs the
+ *  catalog lists, or {@link SAVED_MODEL}, the pair the config already names. */
+type DefaultsSource = string[] | typeof SAVED_MODEL
+
+const SAVED_MODEL = 'saved_model'
+
+/** A provider/model pair for the confirm card; `label` names the provider when it is not the card's own. */
+interface ModelDefaults {
+  providerSlug: string
+  defaultModel: string
+  label?: string
+}
+
+/** The provider/model the config names now, verbatim (a `hermes model` run just saved it), plus the
+ *  saved provider's display name from its `is_current` catalog row, or null. */
+async function fetchSavedModel(profile?: ProfileScope): Promise<ModelDefaults | null> {
+  try {
+    const options = await getGlobalModelOptions({ includeUnconfigured: true, explicitOnly: false }, profile)
+    const providerSlug = String(options?.provider ?? '').trim()
+    const defaultModel = String(options?.model ?? '').trim()
+    const label = options?.providers?.find(p => p.is_current)?.name?.trim() || providerSlug
+
+    return providerSlug && defaultModel ? { providerSlug, defaultModel, label } : null
+  } catch {
+    return null
+  }
+}
+
 // After credentials are persisted, ask the backend which provider+models
 // are now authenticated. Pick the first curated model for the matching
 // provider as a sensible default, persist it via /api/model/set, and
@@ -404,7 +439,7 @@ function notifyGatewayTools(tools: string[] | undefined) {
 async function fetchProviderDefaultModel(
   preferredSlugs: string[],
   profile?: ProfileScope
-): Promise<null | { providerSlug: string; defaultModel: string }> {
+): Promise<ModelDefaults | null> {
   let options
 
   try {
@@ -483,7 +518,7 @@ async function fetchProviderDefaultModel(
 async function completeWithModelConfirm(
   ctx: OnboardingContext,
   providerLabel: string,
-  preferredSlugs: string[],
+  defaultsFrom: DefaultsSource,
   onFail: (reason: null | string) => void,
   // When true, a failing runtime check no longer blocks progression — the
   // user is allowed through onboarding regardless. Used by the API-key path,
@@ -506,7 +541,12 @@ async function completeWithModelConfirm(
     return
   }
 
-  const defaults = await fetchProviderDefaultModel(preferredSlugs, ctx.scope)
+  const preferredSlugs = defaultsFrom === SAVED_MODEL ? [] : defaultsFrom
+
+  const defaults =
+    defaultsFrom === SAVED_MODEL
+      ? await fetchSavedModel(ctx.scope)
+      : await fetchProviderDefaultModel(preferredSlugs, ctx.scope)
 
   if (generation !== flowGeneration) {
     return
@@ -520,7 +560,8 @@ async function completeWithModelConfirm(
   // confirmOnboardingModel persists on Begin instead.
   const manual = $desktopOnboarding.get().manual
 
-  if (defaults && !manual) {
+  // A saved model is already the config's own pair: writing it back could only lose detail.
+  if (defaults && !manual && defaultsFrom !== SAVED_MODEL) {
     // First-run only: persist the chosen provider/model before the runtime
     // gate so a stale config provider (e.g. anthropic from a prior failed
     // setup) cannot make setup.runtime_check validate the wrong backend
@@ -578,7 +619,9 @@ async function completeWithModelConfirm(
     status: 'confirming_model',
     providerSlug: defaults.providerSlug,
     currentModel: defaults.defaultModel,
-    label: providerLabel,
+    // A saved model names its own provider: the card's provider may be the login it replaced.
+    label: defaults.label ?? providerLabel,
+    savedModel: defaultsFrom === SAVED_MODEL,
     saving: false,
     signedIn
   })
@@ -762,6 +805,22 @@ let pendingProviderOAuthId: null | string = null
 export function startManualProviderOAuth(providerId: string, profile?: ProfileScope) {
   pendingProviderOAuthId = providerId
   startManualOnboarding(null, profile)
+}
+
+/** Where a Hermes Cloud sign-in lands: the Nous login is the install's (one grant every profile
+ *  shares), held by the gateway that owns Cloud machines -- this computer's on Desktop, the serving
+ *  one in the Webapp -- under its default profile, whichever connection the window shows. `authHost`:
+ *  that default is this machine's own even under a remote override for it, the one the pass mint reads. */
+export const CLOUD_NOUS_SIGN_IN_SCOPE = {
+  authHost: true,
+  connectionId: LOCAL_CONNECTION_ID,
+  profile: 'default'
+} as const
+
+/** Sign in to Nous again for Hermes Cloud (a login the portal refuses machines to). Its success is
+ *  heard like every Nous sign-in's (lib/cloud-signin.ts). */
+export function startCloudNousSignIn() {
+  startManualProviderOAuth('nous', CLOUD_NOUS_SIGN_IN_SCOPE)
 }
 
 // Read the pending provider id without clearing it. The overlay only clears it
@@ -948,11 +1007,12 @@ async function applyFreeTierIntro(ctx: OnboardingContext, runtime: RuntimeReadin
   setFreeTierRoute(runtime.freeTier)
   await refreshFreeTierStatus(ctx.requestGateway)
 
-  // The onboarding intro is the introduction: opening it acks the notice
-  // (store/onboarding-run.ts). Read the status when the overlay is free, not
-  // now, so that ack is honoured.
+  // Setup itself introduces the model. Completed/skipped guides must not reopen a second welcome overlay.
   afterOnboardingSurfaceClear(() => {
-    if (freeTierReadyPending($freeTierStatus.get(), runtime.freeTier ?? null)) {
+    if (
+      (!$setupGuideOnboarding.get() || !['done', 'skipped'].includes($setupGuidePhase.get())) &&
+      freeTierReadyPending($freeTierStatus.get(), runtime.freeTier ?? null)
+    ) {
       patch({ freeTierReady: true })
     }
   })
@@ -1260,7 +1320,10 @@ export async function recheckExternalSignin(ctx: OnboardingContext) {
   }
 
   const { provider } = flow
-  await completeWithModelConfirm(ctx, provider.name, [provider.id], reason =>
+  // A `saved_model` card's command saved its own pick (for a discontinued login, another provider):
+  // confirm that choice instead of writing this card's provider back as the default (#161244).
+  const target: DefaultsSource = provider.completion === 'saved_model' ? SAVED_MODEL : [provider.id]
+  await completeWithModelConfirm(ctx, provider.name, target, reason =>
     setFlow({
       status: 'error',
       provider,
@@ -1537,16 +1600,20 @@ export async function confirmOnboardingModel(ctx: OnboardingContext) {
     return
   }
 
-  if (manual) {
+  // A saved model is already on disk (and a pick from the picker was saved by setOnboardingModel).
+  if (manual && !flow.savedModel) {
     // Best-effort: the overlay is already on its way out (cinematic exit
     // choreography in the caller isn't gated on this), so a failure here is
     // reported and swallowed rather than left blocking — same as the rest of
     // this file's non-blocking gateway calls. The alternative (silently
     // keeping the previous default) is still safer than the bug this fixes.
     try {
-      const res = await setMainModelAssignment({ provider: flow.providerSlug, model: flow.currentModel }, undefined, {
-        skipConfirmPrompt: true
-      })
+      const res = await setMainModelAssignment(
+        { provider: flow.providerSlug, model: flow.currentModel },
+        // The profile the flow was opened for: unscoped, multiplex writes it to the window's default.
+        ctx.scope ?? $desktopOnboarding.get().targetScope,
+        { skipConfirmPrompt: true }
+      )
 
       notifyGatewayTools(res.gateway_tools)
     } catch (error) {

@@ -1,18 +1,21 @@
-"""Bedrock Converse takes part in the truncation-retry output ladder like every other wire: the
-one-shot boosted cap reaches ``inferenceConfig.maxTokens``, the cap reader finds it there, and the
-ladder knows the Claude ceiling so it never asks Bedrock for more than the model allows."""
+"""Bedrock Converse takes part in the truncation-retry output ladder like every other wire: an omitted
+cap is Bedrock's 4096 default for Claude (not the model maximum), so Claude gets its ceiling; the
+one-shot boosted cap reaches ``inferenceConfig.maxTokens``; and the ladder never exceeds the ceiling.
+Regression for #37298."""
 from types import SimpleNamespace
 
+from agent import bedrock_adapter
 from agent.chat_completion_helpers import _build_bedrock_kwargs
 from agent.transports import get_transport
 from agent.turn_truncation import _model_output_limit, boosted_output_cap
 from run_agent import AIAgent
 
 _MSGS = [{"role": "user", "content": "hi"}]
+_PROFILE_ARN = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123"
 
 
 def _bedrock_agent(model="global.anthropic.claude-sonnet-5-5", max_tokens=None, ephemeral=None):
-    import agent.transports.bedrock  # registers the bedrock_converse transport
+    import agent.transports.bedrock
     transport = get_transport("bedrock_converse")
     return SimpleNamespace(
         model=model, api_mode="bedrock_converse", max_tokens=max_tokens,
@@ -20,23 +23,22 @@ def _bedrock_agent(model="global.anthropic.claude-sonnet-5-5", max_tokens=None, 
     )
 
 
-def test_converse_request_consumes_the_one_shot_boosted_cap():
+def _sent_cap(agent):
+    kwargs = _build_bedrock_kwargs(agent, _MSGS, None, None)
+    return AIAgent._requested_output_cap_from_api_kwargs(kwargs)
+
+
+def test_converse_sends_claude_ceiling_and_consumes_the_boost(monkeypatch):
     agent = _bedrock_agent(ephemeral=16_384)
-    assert _build_bedrock_kwargs(agent, _MSGS, None, None)["inferenceConfig"]["maxTokens"] == 16_384
+    assert _sent_cap(agent) == 16_384
     assert agent._ephemeral_max_output_tokens is None  # consumed exactly once
-    # Back to the default: no configured cap means the model ceiling, not Bedrock's 4096.
-    assert _build_bedrock_kwargs(agent, _MSGS, None, None)["inferenceConfig"]["maxTokens"] == 128_000
-
-
-def test_configured_cap_still_wins_without_a_boost():
-    agent = _bedrock_agent(max_tokens=32_768)
-    assert _build_bedrock_kwargs(agent, _MSGS, None, None)["inferenceConfig"]["maxTokens"] == 32_768
-
-
-def test_cap_reader_finds_converse_max_tokens():
-    assert AIAgent._requested_output_cap_from_api_kwargs({"inferenceConfig": {"maxTokens": 4096}}) == 4096
-    assert AIAgent._requested_output_cap_from_api_kwargs({"inferenceConfig": {}}) is None
-    assert AIAgent._requested_output_cap_from_api_kwargs({"max_tokens": 42}) == 42
+    assert _sent_cap(agent) == 128_000  # no configured cap: the model ceiling, not Bedrock's 4096
+    assert _sent_cap(_bedrock_agent(max_tokens=32_768)) == 32_768  # a configured cap still wins
+    assert _sent_cap(_bedrock_agent(model="amazon.nova-pro-v1:0")) is None  # other vendors: provider default
+    # An application profile wrapping Claude names no model; it resolves like every other capability gate.
+    monkeypatch.setitem(bedrock_adapter._inference_profile_model_cache, _PROFILE_ARN,
+                        "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-5-5")
+    assert _sent_cap(_bedrock_agent(model=_PROFILE_ARN)) == 128_000
 
 
 def test_ladder_knows_the_claude_ceiling_on_converse():
