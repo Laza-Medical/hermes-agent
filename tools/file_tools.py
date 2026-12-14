@@ -234,16 +234,19 @@ def _filter_read_blocked_search_results(result, task_id: str = "default") -> int
     """Remove credential/cache/env paths from a SearchResult in-place; return the omitted count.
 
     Each path is resolved against the task cwd first (search backends may
-    return cwd-relative paths; the process cwd can differ).
+    return cwd-relative paths; the process cwd can differ). A path is checked once and the verdict
+    reused for its other rows: one check resolves every credential store of every profile.
     """
     omitted = 0
+    verdicts: dict[str, bool] = {}
 
     def _allowed(path: str) -> bool:
         nonlocal omitted
-        if get_read_block_error(_resolved_match_path(path, task_id)):
+        if path not in verdicts:
+            verdicts[path] = not get_read_block_error(_resolved_match_path(path, task_id))
+        if not verdicts[path]:
             omitted += 1
-            return False
-        return True
+        return verdicts[path]
 
     if getattr(result, "matches", None):
         result.matches = [m for m in result.matches if _allowed(m.path)]

@@ -212,6 +212,40 @@ def test_search_tool_filters_credential_results(fake_home, tmp_path, monkeypatch
     assert out["_hint"].startswith("Results truncated. Use offset=")
 
 
+def test_search_filter_checks_each_file_once_and_counts_every_row(fake_home, tmp_path, monkeypatch):
+    """A file's deny verdict covers all of its rows. The check resolves every credential store of
+    every profile, so one check per row made a 200-row search take minutes."""
+    from tools.file_operations import SearchResult
+    from tools.file_operations_common import SearchMatch
+    import tools.file_tools as ft
+    from tools import terminal_tool
+
+    auth = _create(fake_home, "auth.json")
+    safe = _create(fake_home, "notes.txt")
+    checked: list[str] = []
+    real_check = ft.get_read_block_error
+
+    def counting_check(path):
+        checked.append(path)
+        return real_check(path)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(terminal_tool, "_session_cwd", {})
+    monkeypatch.setattr(ft, "get_read_block_error", counting_check)
+    result = SearchResult(
+        matches=[SearchMatch(path=str(path), line_number=line, content="row")
+                 for path in (auth, safe) for line in range(1, 41)],
+        files=[str(auth), str(safe)])
+
+    omitted = ft._filter_read_blocked_search_results(result, "search-filter-once")
+
+    assert [m.path for m in result.matches] == [str(safe)] * 40
+    assert result.files == [str(safe)]
+    assert omitted == 41  # 40 rows and the files entry, as before
+    assert sorted(checked) == sorted([str(auth), str(safe)])
+
+
+
 # ---------------------------------------------------------------------------
 # Widening: .env, webhook_subscriptions.json, mcp-tokens/
 # ---------------------------------------------------------------------------
