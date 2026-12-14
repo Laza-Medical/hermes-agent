@@ -212,6 +212,22 @@ def test_search_tool_filters_credential_results(fake_home, tmp_path, monkeypatch
     assert out["_hint"].startswith("Results truncated. Use offset=")
 
 
+def test_search_filter_removes_credential_count_rows(fake_home, tmp_path, monkeypatch):
+    """output_mode='count' fills only ``counts``, so the filter must check those paths itself."""
+    from tools.file_operations import SearchResult
+    import tools.file_tools as ft
+    from tools import terminal_tool
+
+    auth = _create(fake_home, "auth.json")
+    safe = _create(fake_home, "notes.txt")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(terminal_tool, "_session_cwd", {})
+    result = SearchResult(counts={str(auth): 3, str(safe): 2})
+
+    assert ft._filter_read_blocked_search_results(result, "search-filter-counts") == 1
+    assert result.counts == {str(safe): 2}
+
+
 def test_search_filter_checks_each_file_once_and_counts_every_row(fake_home, tmp_path, monkeypatch):
     """A file's deny verdict covers all of its rows. The check resolves every credential store of
     every profile, so one check per row made a 200-row search take minutes."""
@@ -243,6 +259,29 @@ def test_search_filter_checks_each_file_once_and_counts_every_row(fake_home, tmp
     assert result.files == [str(safe)]
     assert omitted == 41  # 40 rows and the files entry, as before
     assert sorted(checked) == sorted([str(auth), str(safe)])
+
+
+def test_search_filter_keeps_no_verdict_between_calls(fake_home, tmp_path, monkeypatch):
+    """The same relative path names a project file in one search and the credential store in the
+    next, so a verdict kept from the first call would let the credential through."""
+    from tools.file_operations import SearchResult
+    from tools.file_operations_common import SearchMatch
+    import tools.file_tools as ft
+    from tools import terminal_tool
+
+    _create(fake_home, "auth.json")
+    project = tmp_path / "project"
+    _create(project, "auth.json")
+    monkeypatch.setattr(terminal_tool, "_session_cwd", {})
+
+    def filtered(cwd):
+        monkeypatch.chdir(cwd)
+        result = SearchResult(matches=[SearchMatch(path="auth.json", line_number=1, content="row")],
+                              files=["auth.json"])
+        return ft._filter_read_blocked_search_results(result, "search-filter-calls"), result.files
+
+    assert filtered(project) == (0, ["auth.json"])
+    assert filtered(fake_home) == (2, [])
 
 
 
