@@ -7,6 +7,7 @@ import json
 import sqlite3
 import time
 from typing import Any, Optional
+from hermes_platform.switch_interval import short_switch_interval
 from session_rules.turns import (
     _DB_PERSISTED_MARKER as _DB_PERSISTED_MARKER_KEY, MODEL_ONLY_DISPLAY_METADATA_KEY, split_user_originated_turn,
     sanitize_context, MESSAGE_UID, TOOL_CALL_UIDS, index_tool_call_uids, message_uid_or_none, resolve_tool_call_uid,
@@ -43,6 +44,7 @@ from persistence.sqlite.conversation._store.rules import (
     _sanitize_surrogates, coerce_epoch, lift_data_use, stamp_message_uid,
 )
 from persistence.sqlite.conversation._store.tool_preview import build_tool_preview_select
+from persistence.sqlite.conversation._store.display_pages import display_pages
 
 
 def _bump_conversation_generation(holder: StoreHolder, conn, session_id: str, end_reason: str) -> None:
@@ -420,8 +422,9 @@ def _execute_transcript_write(holder: StoreHolder, fn, messages: list[dict[str, 
                     msg[key] = value
 
     def _attempt(conn):
-        _restore()
-        return fn(conn)
+        with short_switch_interval():
+            _restore()
+            return fn(conn)
     try:
         return holder._execute_write(_attempt, **kwargs)
     except BaseException:
@@ -1224,17 +1227,7 @@ def _reconcile_display_orders(holder: StoreHolder, conn, session_id: str) -> Non
     steer sidecar was keyed holds the prompt's identity, which the removed-row reads compare by."""
     first_id: dict[bytes, int] = {}
     uid_identity: dict[str, bytes] = {}  # message_uid -> its first copy's identity (the carrier rule)
-    last_id = 0
-    while True:
-        rows = conn.execute(
-            "SELECT id, role, content, timestamp, tool_call_id, tool_calls, tool_name, api_content, "
-            "display_kind, display_metadata, display_order, display_identity, message_uid, absorbed_message_uids, "
-            "_compressed_summary, active, compacted "
-            "FROM messages INDEXED BY idx_messages_session_id "
-            f"WHERE session_id = ? AND id > ? AND (active = 1 OR compacted = 1 OR display_kind = '{STEER_DISPLAY_KIND}') "
-            "ORDER BY id LIMIT 1000",
-            (session_id, last_id))
-        batch_start = last_id
+    for rows in display_pages(conn, session_id):
         updates = []
         for row in rows:
             last_id = row["id"]
@@ -1251,9 +1244,6 @@ def _reconcile_display_orders(holder: StoreHolder, conn, session_id: str) -> Non
             order = first_id.setdefault(identity, last_id if kept is None else kept)
             if order != row["display_order"] or identity != row["display_identity"]:
                 updates.append((order, identity, last_id))
-        rows.close()
-        if last_id == batch_start:
-            break
         conn.executemany(
             "UPDATE messages SET display_order = ?, display_identity = ? WHERE id = ?", updates)
 
