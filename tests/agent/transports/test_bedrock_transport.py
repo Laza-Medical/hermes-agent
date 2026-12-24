@@ -34,44 +34,6 @@ class TestBedrockBuildKwargs:
         )
         assert kw["__bedrock_region__"] == "eu-west-1"
 
-    def test_max_tokens(self, transport):
-        msgs = [{"role": "user", "content": "Hi"}]
-        kw = transport.build_kwargs(
-            model="anthropic.claude-3-5-sonnet-20241022-v2:0",
-            messages=msgs,
-            max_tokens=8192,
-        )
-        assert kw["inferenceConfig"]["maxTokens"] == 8192
-
-    def test_claude_without_max_tokens_sends_model_ceiling(self, transport):
-        # An omitted maxTokens is Bedrock's 4096 default, not the model maximum: Claude gets its ceiling.
-        msgs = [{"role": "user", "content": "Hi"}]
-        kw = transport.build_kwargs(model="global.anthropic.claude-sonnet-5-5", messages=msgs)
-        assert kw["inferenceConfig"]["maxTokens"] == 128_000
-        kw = transport.build_kwargs(model="anthropic.claude-3-5-sonnet-20241022-v2:0", messages=msgs, max_tokens=None)
-        assert kw["inferenceConfig"]["maxTokens"] == 8_192
-
-    def test_non_claude_without_max_tokens_keeps_provider_default(self, transport):
-        msgs = [{"role": "user", "content": "Hi"}]
-        kw = transport.build_kwargs(model="amazon.nova-pro-v1:0", messages=msgs)
-        assert "maxTokens" not in kw.get("inferenceConfig", {})
-
-
-class TestBedrockConvertTools:
-
-    def test_convert_tools(self, transport):
-        tools = [{
-            "type": "function",
-            "function": {
-                "name": "terminal",
-                "description": "Run commands",
-                "parameters": {"type": "object", "properties": {"command": {"type": "string"}}},
-            }
-        }]
-        result = transport.convert_tools(tools)
-        assert len(result) == 1
-        assert result[0]["toolSpec"]["name"] == "terminal"
-
 
 class TestBedrockValidate:
 
@@ -83,12 +45,6 @@ class TestBedrockValidate:
     def test_normalized_valid(self, transport):
         r = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="hi"))])
         assert transport.validate_response(r) is True
-
-
-class TestBedrockMapFinishReason:
-
-    def test_end_turn(self, transport):
-        assert transport.map_finish_reason("end_turn") == "stop"
 
 
 

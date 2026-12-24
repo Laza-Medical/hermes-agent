@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 from typing import Any, Optional
+from agent.context_references import inert_references
 from agent.proxy_bypass import is_loopback_host
 from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
 from gateway.platforms._shared import loopback_peer_uid
@@ -106,6 +107,11 @@ class A2ASecurityContext:
 
     def localhost_only(self) -> bool:
         return not (self.bearer_token or self.peer_tokens or self.unusable_peer_tokens)
+
+    def owner_key(self, identity: str) -> str:
+        """Who owns the tasks and contexts ``identity`` creates: a named-token peer owns its own;
+        shared-token and localhost callers (``ip:<addr>`` identities) form one shared pool ``""``."""
+        return identity if any(identity == name for _token, name in self.peer_tokens) else ""
 
     def resolve_bind_host(self) -> str:
         """Localhost unless a token is configured AND a wider host was asked for."""
@@ -229,8 +235,9 @@ def filter_inbound(text: str) -> str:
 
 def wrap_inbound(peer: str, text: str) -> str:
     """Filter + frame inbound task text. EVERY message is framed — including "/..." text:
-    remote peers must never reach the gateway's operator slash commands."""
-    return PRIVACY_PREFIX.format(peer=peer or "unknown") + filter_inbound((text or "").strip())
+    remote peers must never reach the gateway's operator slash commands. Their ``@`` references
+    stay literal for the same reason: expanding one reads this host's files, git or URLs."""
+    return PRIVACY_PREFIX.format(peer=peer or "unknown") + inert_references(filter_inbound((text or "").strip()))
 
 
 def redact_outbound(text: str) -> str:
