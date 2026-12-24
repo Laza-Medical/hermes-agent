@@ -63,3 +63,13 @@ def test_overlapping_write_and_discovery(tmp_path, previous, first_entry, first_
         for future in futures.values():
             future.result(timeout=5)
         assert sys.getswitchinterval() == previous
+
+
+def test_discovery_runs_with_the_short_interval(previous, monkeypatch):
+    from hermes_cli import mcp_startup
+    from tools.mcp import manager
+    observed = []
+    monkeypatch.setattr(mcp_startup, '_mcp_server_filter', None)
+    monkeypatch.setattr(manager, 'discover_mcp_tools', lambda: observed.append(sys.getswitchinterval()))
+    mcp_startup._discover_mcp_tools_without_interactive_oauth()
+    assert observed == [0.0005] and sys.getswitchinterval() == previous

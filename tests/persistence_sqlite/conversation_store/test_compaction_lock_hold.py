@@ -136,3 +136,29 @@ def test_interval_covers_only_the_locked_attempt(tmp_path, monkeypatch, fail):
             assert sys.getswitchinterval() == previous
         finally:
             sys.setswitchinterval(previous)
+
+
+def test_interval_covers_reconciles_outside_a_transcript_write(tmp_path, monkeypatch):
+    """A worker receipt and the display backfill open their own write transaction."""
+    pages, observed = messages.display_pages, []
+
+    def recorded(*args):
+        observed.append(sys.getswitchinterval())
+        return pages(*args)
+
+    monkeypatch.setattr(messages, 'display_pages', recorded)
+    with StoreHolder(tmp_path / 'state.db') as db:
+        create_session(db, 'chat', source='desktop')
+        row_id = messages.append_message(db, 'chat', 'user', 'typed')
+        messages.set_user_message_content(db, 'chat', row_id, 'expanded')
+        messages.get_messages(db, 'chat', include_compacted=True)
+        db._execute_write(lambda conn: messages._archive_and_compact_on_conn(
+            db, conn, 'chat', [{'role': 'user', 'content': '[summary]'}]))
+    assert observed == [0.0005, 0.0005]
+
+
+@pytest.mark.parametrize('column', ['content', 'tool_calls', 'api_content', 'display_metadata'])
+def test_budget_cut_resumes_after_last_emitted_id(conn, column):
+    conn.executemany(f'INSERT INTO messages({column}) VALUES (?)',
+                     [('a' * 600_000,), ('b' * 600_000,), ('c' * 1_100_000,), ('tail',)])
+    assert [[r['id'] for r in page] for page in messages.display_pages(conn, 'chat')] == [[1], [2], [3], [4]]

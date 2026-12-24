@@ -1213,6 +1213,7 @@ def _dedupe_display_generations(holder: StoreHolder, rows, *, drop_removed: bool
     return [seen[key] for key in keys]
 
 
+@short_switch_interval()  # Hashing a row over 2 KB releases the GIL too, and some callers are not transcript writes.
 def _reconcile_display_orders(holder: StoreHolder, conn, session_id: str) -> None:
     """Re-fold split display generations by the recomputed display key.
 
