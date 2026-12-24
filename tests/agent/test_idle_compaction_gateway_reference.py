@@ -31,6 +31,9 @@ def _agent(tmp_path: Path, sid: str):
     seed_session(db, sid, "cli")
     agent = _prep_idle_agent(db, sid, idle_after=IDLE_AFTER)
     agent.context_compressor.emit_automatic_compaction_status = False
+    # Keep the current message as the real compressor does; one that drops it is asked a second time.
+    agent.context_compressor.compress.side_effect = lambda messages, **_: [
+        {"role": "assistant", "content": "[summary]"}, messages[-1]]
     return db, agent
 
 

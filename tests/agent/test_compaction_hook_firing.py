@@ -46,7 +46,6 @@ def test_chat_completions_compaction_fires_on_compaction_complete_hook(monkeypat
         compression_used_fallback=False,
         compression_feasibility_skip=False,
         new_system_prompt="sys",
-        task_id="t1",
         in_place=True,
         old_session_id=None,
         session_commit_succeeded=True,

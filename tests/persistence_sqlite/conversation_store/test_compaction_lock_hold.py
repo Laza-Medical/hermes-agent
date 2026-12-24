@@ -91,15 +91,20 @@ def test_compaction_heals_generations_on_opposite_pages(tmp_path):
             conn.executemany('''INSERT INTO messages(session_id, role, content, timestamp, display_identity)
                                 VALUES ('chat', 'user', ?, ?, randomblob(32))''',
                              ((str(i), i) for i in range(199)))
-            conn.execute('''INSERT INTO messages(session_id, role, content, timestamp, display_identity)
-                            SELECT session_id, role, content, timestamp, zeroblob(32) FROM messages WHERE id = 1''')
+            # The copy keeps the uid: a row without one is its own occurrence and is never folded.
+            conn.execute('''INSERT INTO messages(session_id, role, content, timestamp, message_uid, display_order,
+                                                 display_identity)
+                            SELECT session_id, role, content, timestamp, message_uid, 201, zeroblob(32)
+                            FROM messages WHERE id = 1''')
 
         db._execute_write(split)
 
         def replies():
             return [m for m in messages.get_messages(db, 'chat', include_compacted=True) if m['content'] == 'reply']
 
-        assert len(replies()) == 2
+        with db._read_ctx() as reader:
+            assert [r[0] for r in reader.execute(
+                "SELECT display_order FROM messages WHERE content = 'reply' ORDER BY id")] == [1, 201]
         messages.archive_and_compact(db, 'chat', [{'role': 'user', 'content': '[summary]'}], tail_count=0)
         assert len(replies()) == 1
         with db._read_ctx() as reader:

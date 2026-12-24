@@ -196,8 +196,8 @@ def test_search_tool_filters_credential_results(fake_home, tmp_path, monkeypatch
 
 def test_search_filter_removes_credential_count_rows(fake_home, tmp_path, monkeypatch):
     """output_mode='count' fills only ``counts``, so the filter must check those paths itself."""
-    from tools.file_operations import SearchResult
-    import tools.file_tools as ft
+    from tools.builtin.files.operations import SearchResult
+    import tools.builtin.files.tool as ft
     from tools import terminal_tool
 
     auth = _create(fake_home, "auth.json")
@@ -213,9 +213,9 @@ def test_search_filter_removes_credential_count_rows(fake_home, tmp_path, monkey
 def test_search_filter_checks_each_file_once_and_counts_every_row(fake_home, tmp_path, monkeypatch):
     """A file's deny verdict covers all of its rows. The check resolves every credential store of
     every profile, so one check per row made a 200-row search take minutes."""
-    from tools.file_operations import SearchResult
-    from tools.file_operations_common import SearchMatch
-    import tools.file_tools as ft
+    from tools.builtin.files.operations import SearchResult
+    from tools.builtin.files.models import SearchMatch
+    import tools.builtin.files.tool as ft
     from tools import terminal_tool
 
     auth = _create(fake_home, "auth.json")
@@ -246,9 +246,9 @@ def test_search_filter_checks_each_file_once_and_counts_every_row(fake_home, tmp
 def test_search_filter_keeps_no_verdict_between_calls(fake_home, tmp_path, monkeypatch):
     """The same relative path names a project file in one search and the credential store in the
     next, so a verdict kept from the first call would let the credential through."""
-    from tools.file_operations import SearchResult
-    from tools.file_operations_common import SearchMatch
-    import tools.file_tools as ft
+    from tools.builtin.files.operations import SearchResult
+    from tools.builtin.files.models import SearchMatch
+    import tools.builtin.files.tool as ft
     from tools import terminal_tool
 
     _create(fake_home, "auth.json")

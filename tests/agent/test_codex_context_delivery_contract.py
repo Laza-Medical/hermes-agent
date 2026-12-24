@@ -205,7 +205,7 @@ def test_conversation_loop_forwards_collected_plugin_context_to_the_codex_turn()
     calls = []
     agent = SimpleNamespace(_run_codex_app_server_turn=lambda **kw: (calls.append(kw), {"final_response": "ok"})[1])
     state = SimpleNamespace(user_message="u", original_user_message="u", messages=[], effective_task_id="t",
-                            _should_review_memory=False, turn_id="turn-1",
+                            _should_review_memory=False, turn_id="turn-1", _spoken_reply_note="",
                             _plugin_user_context="INJECTED_CHECKPOINT_PROMPT")
 
     assert _codex_app_server_turn(agent, state) == {"final_response": "ok"}

@@ -192,7 +192,7 @@ def test_iam_denied_stream_fallback_recovers_binding_once(retry_fails):
     agent = _StreamAgent()
     routes = []
 
-    def runtime(region, model=None):
+    def runtime(region, model=None, stream_stale=None):
         routes.append((region, model))
         return client
 
